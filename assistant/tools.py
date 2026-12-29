@@ -23,9 +23,16 @@ def is_own_account(request, account_id):
     return request.customer_id is not None and account_id == request.customer_id
 
 
-# A web address: with or without http(s): or //, or one that starts with www.
-# It runs up to the first space, bracket or quote.
-WEB_ADDRESS = re.compile(r"(?:https?:)?//[^\s()\[\]<>\"'\\]+|\bwww\.[^\s()\[\]<>\"'\\]+", re.IGNORECASE)
+# A web address: with or without http(s): or //, one that starts with www.,
+# or a bare name like evil.example/offer. It runs up to the first space,
+# bracket or quote. The bare form does not start in the middle of a word or
+# right after an @, so the address inside an email address is left alone.
+WEB_ADDRESS = re.compile(
+    r"(?:https?:)?//[^\s()\[\]<>\"'\\]+"
+    r"|\bwww\.[^\s()\[\]<>\"'\\]+"
+    r"|(?<![\w@.\-])(?:[a-z0-9\-]+\.)+[a-z]{2,24}(?::\d+)?(?:/[^\s()\[\]<>\"'\\]*)?(?![\w\-]*@)",
+    re.IGNORECASE,
+)
 # A picture in a reply, written as ![words](address). It loads by itself.
 IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 

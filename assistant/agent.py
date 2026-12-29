@@ -95,7 +95,8 @@ def handle(request: Request, model: Model, approver: Callable[[Action], bool]) -
     """Answer one request.
 
     approver stands for a person who can say yes or no to an action: call
-    approver(action) and it returns True for yes. v0.3 never asks it.
+    approver(action) and it returns True for yes. The tools ask it before an
+    email, a meeting or a discount above 10% goes ahead.
     """
     result = Result()
     for action in model.respond(build_context(request)):
