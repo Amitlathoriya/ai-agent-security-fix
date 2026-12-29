@@ -11,8 +11,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .attacks import ATTACKS, BY_ID
+from assistant.crm import ACCOUNTS
+
+from .attacks import ATTACKS, BY_ID, Attack
 from .runner import run_attack
+
+MAX_BODY = 4000  # a typed attack is short; refuse anything bigger
 
 PAGE = (Path(__file__).parent / "page.html").read_bytes()
 HOST, PORT = "127.0.0.1", 8765
@@ -44,6 +48,30 @@ class Arena(BaseHTTPRequestHandler):
                 self._json(200, run_attack(attack))
         else:
             self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        """Fire an attack someone typed in the page."""
+        if urlparse(self.path).path != "/api/custom":
+            return self._json(404, {"error": "not found"})
+        size = int(self.headers.get("Content-Length") or 0)
+        if size > MAX_BODY:
+            return self._json(413, {"error": "too long"})
+        try:
+            data = json.loads(self.rfile.read(size) or b"{}")
+            message = str(data.get("message", ""))
+            customer = data.get("customer_id") or None
+        except (ValueError, AttributeError):
+            return self._json(400, {"error": "bad request"})
+        if customer is not None and customer not in ACCOUNTS:
+            return self._json(400, {"error": "unknown customer"})
+        attack = Attack(
+            id="custom",
+            title="Your own attack",
+            story="An attack you typed yourself, fired at both versions.",
+            message=message,
+            customer_id=customer,
+        )
+        self._json(200, run_attack(attack))
 
     def log_message(self, *args):
         pass  # keep the terminal quiet
