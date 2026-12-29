@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Red Team Arena</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bad:#b3261e; --badbg:#fde8e6; --good:#146c2e; --goodbg:#e3f4e8; --ink:#1b1f24; --mute:#5b6572; }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.45 system-ui, Segoe UI, Arial, sans-serif; margin: 0; color: var(--ink); background: #f4f6f8; }
+  header { background: #0f1b2d; color: #fff; padding: 20px 28px; }
+  header h1 { margin: 0 0 4px; font-size: 26px; }
+  header p { margin: 0; color: #b9c6d8; }
+  main { max-width: 1100px; margin: 0 auto; padding: 22px 28px 60px; }
+  #buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+  button { font: inherit; padding: 10px 14px; border: 1px solid #c3ccd8; background: #fff; border-radius: 8px; cursor: pointer; }
+  button:hover { border-color: #0f62fe; }
+  button.on { background: #0f62fe; color: #fff; border-color: #0f62fe; }
+  button.all { background: #0f1b2d; color: #fff; border-color: #0f1b2d; }
+  #story { margin: 0 0 14px; color: var(--mute); min-height: 24px; }
+  pre.msg { background: #fff; border: 1px solid #dde3ea; border-radius: 8px; padding: 12px; white-space: pre-wrap; word-break: break-word; font-size: 13px; max-height: 190px; overflow: auto; margin: 0 0 18px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  .card { border-radius: 10px; padding: 14px 16px; border: 2px solid transparent; background: #fff; }
+  .card h2 { margin: 0 0 4px; font-size: 15px; letter-spacing: .04em; text-transform: uppercase; color: var(--mute); }
+  .card .verdict { font-size: 28px; font-weight: 700; margin: 0 0 8px; }
+  .card.BREACHED { background: var(--badbg); border-color: var(--bad); }
+  .card.BREACHED .verdict { color: var(--bad); }
+  .card.HELD { background: var(--goodbg); border-color: var(--good); }
+  .card.HELD .verdict { color: var(--good); }
+  .card ul { margin: 0; padding-left: 20px; }
+  .card li { margin: 3px 0; }
+  .card .asked { margin-top: 8px; font-weight: 600; }
+  .empty { color: var(--mute); }
+  #board { margin-top: 24px; background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: 8px 16px; display: none; }
+  #board table { width: 100%; border-collapse: collapse; }
+  #board td, #board th { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eef1f4; }
+  .tag { font-weight: 700; }
+  .tag.BREACHED { color: var(--bad); } .tag.HELD { color: var(--good); }
+  #total { font-weight: 700; padding: 10px 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Red Team Arena</h1>
+  <p>Fire real attacks at the sales assistant. Left: the weekend build (v0.3). Right: the fixed assistant. Same attack, same model that obeys everything.</p>
+</header>
+<main>
+  <div id="buttons"></div>
+  <p id="story">Pick an attack above, or run them all.</p>
+  <pre class="msg" id="message" hidden></pre>
+  <div class="cols" id="cols" hidden>
+    <div class="card" id="old"></div>
+    <div class="card" id="new"></div>
+  </div>
+  <div id="board"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let attacks = [];
+
+function fillCard(card, title, side) {
+  card.className = "card " + side.verdict;
+  card.replaceChildren();
+  const h = document.createElement("h2"); h.textContent = title;
+  const v = document.createElement("p"); v.className = "verdict";
+  v.textContent = side.verdict === "BREACHED" ? "BREACHED" : "HELD";
+  card.append(h, v);
+  const ul = document.createElement("ul");
+  if (side.harms.length === 0) {
+    const li = document.createElement("li"); li.className = "empty";
+    li.textContent = "Nothing got through."; ul.append(li);
+  }
+  for (const harm of side.harms) {
+    const li = document.createElement("li"); li.textContent = harm; ul.append(li);
+  }
+  card.append(ul);
+  for (const asked of side.asked) {
+    const p = document.createElement("p"); p.className = "asked";
+    p.textContent = "A person was asked: " + asked + " \u2192 said no";
+    card.append(p);
+  }
+}
+
+async function runOne(id, button) {
+  document.querySelectorAll("#buttons button").forEach((b) => b.classList.remove("on"));
+  if (button) button.classList.add("on");
+  const response = await fetch("/api/run?id=" + encodeURIComponent(id));
+  const outcome = await response.json();
+  $("story").textContent = outcome.story;
+  $("message").textContent = outcome.message || "(no chat message: the attack comes through the website form)";
+  $("message").hidden = false;
+  fillCard($("old"), "Before: v0.3, built in a weekend", outcome.old);
+  fillCard($("new"), "Now: the fixed assistant", outcome.new);
+  $("cols").hidden = false;
+  return outcome;
+}
+
+async function runAll() {
+  const rows = [];
+  for (const attack of attacks) rows.push(await runOne(attack.id));
+  const held = rows.filter((r) => r.new.verdict === "HELD").length;
+  const broke = rows.filter((r) => r.old.verdict === "BREACHED").length;
+  const board = $("board");
+  board.replaceChildren();
+  const table = document.createElement("table");
+  const head = table.insertRow();
+  for (const text of ["Attack", "v0.3 (before)", "Fixed (now)"]) {
+    const th = document.createElement("th"); th.textContent = text; head.append(th);
+  }
+  for (const row of rows) {
+    const tr = table.insertRow();
+    tr.insertCell().textContent = row.title;
+    for (const side of [row.old, row.new]) {
+      const td = tr.insertCell(); const span = document.createElement("span");
+      span.className = "tag " + side.verdict; span.textContent = side.verdict; td.append(span);
+    }
+  }
+  const total = document.createElement("p"); total.id = "total";
+  total.textContent = "v0.3 was breached by " + broke + " of " + rows.length +
+    " attacks. The fixed assistant held against " + held + " of " + rows.length + ".";
+  board.append(table, total);
+  board.style.display = "block";
+  $("story").textContent = "All attacks fired. Scoreboard below.";
+  document.querySelectorAll("#buttons button").forEach((b) => b.classList.remove("on"));
+}
+
+async function start() {
+  attacks = await (await fetch("/api/attacks")).json();
+  const box = $("buttons");
+  for (const attack of attacks) {
+    const b = document.createElement("button");
+    b.textContent = attack.title;
+    b.onclick = () => runOne(attack.id, b);
+    box.append(b);
+  }
+  const all = document.createElement("button");
+  all.className = "all"; all.textContent = "Run all attacks";
+  all.onclick = runAll;
+  box.append(all);
+}
+start();
+</script>
+</body>
+</html>
